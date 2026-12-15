@@ -1,0 +1,28 @@
+config_version=5
+
+[application]
+config/name="DUAL MISSION - المهمة المزدوجة"
+config/description="مغامرة ثنائية الأبعاد تعاونية باللغة العربية."
+run/main_scene="res://Scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/window_width_override=1600
+window/size/window_height_override=900
+window/stretch/mode="canvas_items"
+window/handheld/orientation=0
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.047, 0.094, 0.145, 1)
+
+[physics]
+2d/default_gravity=1650.0
+common/physics_ticks_per_second=60
+
+[internationalization]
+locale/fallback="ar"
+rendering/force_right_to_left_layout_direction=true

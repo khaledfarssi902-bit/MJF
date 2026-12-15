@@ -1,0 +1,92 @@
+name: Build DUAL MISSION Windows x86_32
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x86-32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip xz-utils file python3
+
+      - name: Download Godot 4.8 Stable
+        run: |
+          curl -fL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip" -o godot.zip
+          unzip -q godot.zip -d godot-bin
+          GODOT="$(find godot-bin -maxdepth 2 -type f -name 'Godot*' | head -n 1)"
+          test -n "$GODOT"
+          chmod +x "$GODOT"
+          echo "GODOT_BIN=$GITHUB_WORKSPACE/$GODOT" >> "$GITHUB_ENV"
+          "$GODOT" --version
+
+      - name: Download matching export templates
+        run: |
+          curl -fL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz" -o templates.tpz
+          mkdir -p "$RUNNER_TEMP/godot-templates" "$HOME/.local/share/godot/export_templates/4.8.stable"
+          unzip -q templates.tpz -d "$RUNNER_TEMP/godot-templates"
+          find "$RUNNER_TEMP/godot-templates" -type f -exec sh -c '
+            target="$1"; shift
+            for f do cp "$f" "$target/$(basename "$f")"; done
+          ' sh "$HOME/.local/share/godot/export_templates/4.8.stable" {} +
+          test -f "$HOME/.local/share/godot/export_templates/4.8.stable/windows_release_x86_32.exe"
+          test -f "$HOME/.local/share/godot/export_templates/4.8.stable/version.txt"
+
+      - name: Import and validate project
+        run: |
+          "$GODOT_BIN" --headless --editor --path . --import --quit
+          "$GODOT_BIN" --headless --path . --quit-after 120
+
+      - name: Export Windows x86_32
+        run: |
+          mkdir -p build
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop x86_32" build/DualMission.exe
+          test -s build/DualMission.exe
+          test -s build/DualMission.pck
+
+      - name: Verify PE32 I386 architecture
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build/DualMission.exe")
+          data = p.read_bytes()
+          assert data[:2] == b"MZ", "Missing DOS header"
+          pe = int.from_bytes(data[0x3c:0x40], "little")
+          assert data[pe:pe+4] == b"PE\\0\\0", "Missing PE signature"
+          machine = int.from_bytes(data[pe+4:pe+6], "little")
+          optional_magic = int.from_bytes(data[pe+24:pe+26], "little")
+          assert machine == 0x014c, f"Wrong machine: 0x{machine:04x}"
+          assert optional_magic == 0x010b, f"Not PE32: 0x{optional_magic:04x}"
+          print("VERIFIED: Windows PE32 / IMAGE_FILE_MACHINE_I386")
+          print(f"EXE bytes: {len(data)}")
+          print(f"PCK bytes: {Path('build/DualMission.pck').stat().st_size}")
+          PY
+          file build/DualMission.exe
+
+      - name: Prepare release folder
+        run: |
+          mkdir -p release/Game/UserData/Saves release/Game/Logs release/Documentation
+          cp build/DualMission.exe build/DualMission.pck release/Game/
+          cp README_AR.md release/Game/README_AR.txt
+          cp README_AR.md release/Documentation/README_AR.md
+          printf "DUAL MISSION\\nVersion: 0.1.0-alpha\\nEngine: Godot 4.8 Stable\\nArchitecture: Windows x86_32 (PE32/I386)\\nResolution: 1600x900\\n" > release/Build_Information.txt
+          (cd release && zip -qr ../Dual_Mission_Windows_x86_32.zip .)
+
+      - name: Upload playable Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dual_Mission_Windows_x86_32
+          path: Dual_Mission_Windows_x86_32.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -1,10 +1,8 @@
 extends Node2D
 
 const CharacterScene = preload("res://Scenes/Character.tscn")
-const CHAPTERS := ["بداية المهمة", "المدينة القديمة", "المنشأة الصناعية", "الغابة الجبلية", "القاعدة السرية", "المهمة الأخيرة"]
 const STAGE_NAMES := ["الاستيقاظ", "الطريق المغلق", "الإشارة الأولى", "الأزقة", "المبنى المهجور", "سر الساحة", "المدخل الصناعي", "شبكة الطاقة", "المحطة المركزية", "حافة الغابة", "الكهف القديم", "الجسر المعلّق", "منطقة المراقبة", "المختبر", "الغرفة المركزية", "طريق العودة", "قلب الشبكة", "المهمة المزدوجة"]
-const PALETTES := [Color("#10283b"), Color("#1b344a"), Color("#352e38"), Color("#163b38"), Color("#17243d"), Color("#171a34")]
-const GROUND_Y := 820.0
+const GROUND_Y := 800.0
 
 var state := "menu"
 var mode := "solo"
@@ -20,19 +18,18 @@ var ui: CanvasLayer
 var panel: VBoxContainer
 var crate: RigidBody2D
 var terminal: Area2D
+var plate_visual: Node2D
 var plate_x := 1050.0
 var plate_on := false
-var terminal_on := false
 var stage_complete := false
 var status_label: Label
 var objective_label: Label
 var echoes := 0
-var collected: Array[int] = []
 var save_path := "user://dual_mission_save.json"
-var world_nodes: Array[Node2D] = []
-var settings := {"volume": 0.8, "fullscreen": false}
+var world_nodes: Array[Node] = []
 
 func _ready() -> void:
+    process_mode = Node.PROCESS_MODE_ALWAYS
     _setup_inputs()
     _load_save()
     ui = CanvasLayer.new()
@@ -57,17 +54,16 @@ func _setup_inputs() -> void:
             InputMap.action_add_event(action, ev)
     for i in range(2):
         var prefix := "p1_" if i == 0 else "p2_"
-        var device := i
         for pair in [["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0]]:
             var motion := InputEventJoypadMotion.new()
             motion.axis = pair[1]
             motion.axis_value = pair[2]
-            motion.device = device
+            motion.device = i
             InputMap.action_add_event(prefix + pair[0], motion)
         for pair in [["jump", JOY_BUTTON_A], ["interact", JOY_BUTTON_X], ["ability", JOY_BUTTON_Y]]:
             var button := InputEventJoypadButton.new()
             button.button_index = pair[1]
-            button.device = device
+            button.device = i
             InputMap.action_add_event(prefix + pair[0], button)
 
 func _load_save() -> void:
@@ -81,14 +77,13 @@ func _load_save() -> void:
     if parsed is Dictionary:
         stage = clampi(int(parsed.get("stage", 1)), 1, 18)
         echoes = int(parsed.get("echoes", 0))
-        collected = parsed.get("collected", [])
         mode = str(parsed.get("mode", "solo"))
         active_role = str(parsed.get("role", "raed"))
 
 func _save() -> void:
     var f := FileAccess.open(save_path, FileAccess.WRITE)
     if f:
-        f.store_string(JSON.stringify({"stage":stage,"echoes":echoes,"collected":collected,"mode":mode,"role":active_role}))
+        f.store_string(JSON.stringify({"stage":stage,"echoes":echoes,"mode":mode,"role":active_role}))
         f.close()
 
 func _clear_ui() -> void:
@@ -178,15 +173,14 @@ func _controls() -> void:
 
 func _start_stage() -> void:
     state = "playing"
+    get_tree().paused = false
     plate_on = false
-    terminal_on = false
     stage_complete = false
     for n in world_nodes:
         if is_instance_valid(n):
             n.queue_free()
     world_nodes.clear()
-    var stage_index := stage - 1
-    var chapter := int(stage_index / 3)
+    var chapter := int((stage - 1) / 3)
     world_width = 2500.0 + float(stage % 3) * 260.0
     var bg := Node2D.new()
     bg.set_script(load("res://Scripts/Backdrop.gd"))
@@ -200,12 +194,13 @@ func _start_stage() -> void:
     _platform(Vector2(1390, 680), Vector2(340, 28))
     _platform(Vector2(1810, 590), Vector2(310, 28))
     _platform(Vector2(2200, 720), Vector2(260, 28))
-    _spawn_crate(Vector2(470, 800))
+    _spawn_crate(Vector2(470, 768))
     plate_x = 1100.0 + float(stage % 3) * 65.0
     _draw_plate()
-    _spawn_terminal(Vector2(1510, 635), "nour" if stage % 2 == 1 else "raed")
-    hero_a = CharacterScene.instantiate()
-    hero_b = CharacterScene.instantiate()
+    var required_role := "nour" if stage % 2 == 1 else "raed"
+    _spawn_terminal(Vector2(1510, 635), required_role)
+    hero_a = CharacterScene.instantiate() as MissionCharacter
+    hero_b = CharacterScene.instantiate() as MissionCharacter
     var first_role := active_role
     var second_role := "nour" if first_role == "raed" else "raed"
     hero_a.configure(first_role, 0, false)
@@ -228,7 +223,9 @@ func _start_stage() -> void:
     add_child(camera)
     camera.make_current()
     world_nodes.append(camera)
+    _spawn_exit(Vector2(world_width - 115, 730))
     _make_hud()
+    _save()
 
 func _platform(pos: Vector2, size: Vector2, floor_piece: bool = false) -> void:
     var body := StaticBody2D.new()
@@ -269,11 +266,11 @@ func _spawn_crate(pos: Vector2) -> void:
     world_nodes.append(crate)
 
 func _draw_plate() -> void:
-    var plate := Node2D.new()
-    plate.position = Vector2(plate_x, 815)
-    plate.set_script(load("res://Scripts/Plate.gd"))
-    add_child(plate)
-    world_nodes.append(plate)
+    plate_visual = Node2D.new()
+    plate_visual.position = Vector2(plate_x, 792)
+    plate_visual.set_script(load("res://Scripts/Plate.gd"))
+    add_child(plate_visual)
+    world_nodes.append(plate_visual)
 
 func _spawn_terminal(pos: Vector2, role_needed: String) -> void:
     terminal = Area2D.new()
@@ -287,6 +284,13 @@ func _spawn_terminal(pos: Vector2, role_needed: String) -> void:
     terminal.add_child(col)
     add_child(terminal)
     world_nodes.append(terminal)
+
+func _spawn_exit(pos: Vector2) -> void:
+    var exit_node := Node2D.new()
+    exit_node.position = pos
+    exit_node.set_script(load("res://Scripts/Exit.gd"))
+    add_child(exit_node)
+    world_nodes.append(exit_node)
 
 func _make_hud() -> void:
     _clear_ui()
@@ -302,7 +306,7 @@ func _make_hud() -> void:
     row.add_child(info)
     objective_label = _label("ادفع الصندوق إلى اللوحة ثم فعّل الجهاز بالشخصية المناسبة.", 18)
     row.add_child(objective_label)
-    status_label = _label("الأصداء: %d    |    الشخصية: %s" % [echoes, active_role], 18, Color("#f0c35f"))
+    status_label = _label("الأصداء: %d    |    الشخصية: %s" % [echoes, _role_name(active_role)], 18, Color("#f0c35f"))
     row.add_child(status_label)
     var pause := Button.new()
     pause.text = "إيقاف"
@@ -310,15 +314,19 @@ func _make_hud() -> void:
     row.add_child(pause)
     ui.add_child(bar)
 
+func _role_name(role: String) -> String:
+    return "رائد" if role == "raed" else "نور"
+
 func _interact(actor: MissionCharacter) -> void:
-    if not is_instance_valid(terminal) or actor.global_position.distance_to(terminal.global_position) > 110:
+    if not is_instance_valid(terminal) or actor.global_position.distance_to(terminal.global_position) > 115:
+        _status("اقترب من لوحة التحكم أولاً.")
         return
     if terminal.get("required_role") != actor.role:
-        _status("هذه اللوحة تحتاج إلى " + ("نور" if terminal.get("required_role") == "nour" else "رائد") + ".")
+        _status("هذه اللوحة تحتاج إلى " + _role_name(str(terminal.get("required_role"))) + ".")
         return
     terminal.set("activated", true)
     terminal.queue_redraw()
-    _status("تم تفعيل الجهاز. تحقق من لوحة الضغط.")
+    _status("تم تفعيل الجهاز. ادفع الصندوق إلى لوحة الضغط.")
 
 func _ability(actor: MissionCharacter) -> void:
     if actor.role == "nour":
@@ -336,13 +344,14 @@ func _physics_process(_delta: float) -> void:
     if Input.is_action_just_pressed("pause_game"):
         _pause()
         return
-    if mode == "solo" and Input.is_key_pressed(KEY_TAB) and not Input.is_key_pressed(KEY_SHIFT):
-        if Input.is_action_just_pressed("p1_ability"):
-            _swap_solo()
+    if not is_instance_valid(hero_a) or not is_instance_valid(hero_b):
+        return
     var camera_target := (hero_a.global_position + hero_b.global_position) * 0.5
     camera.global_position = camera.global_position.lerp(Vector2(clampf(camera_target.x, 800, world_width-800), 610), 0.07)
     if is_instance_valid(crate):
         plate_on = absf(crate.global_position.x - plate_x) < 60 and crate.global_position.y < 835
+    if is_instance_valid(plate_visual):
+        plate_visual.set("active", plate_on)
     if plate_on and terminal.get("activated") and not stage_complete:
         stage_complete = true
         objective_label.text = "نجح التعاون! توجّه إلى بوابة الخروج عند يمين المنطقة."
@@ -351,18 +360,21 @@ func _physics_process(_delta: float) -> void:
         _finish_stage()
 
 func _swap_solo() -> void:
-    if mode != "solo":
+    if mode != "solo" or state != "playing":
         return
-    active_hero = buddy
-    buddy = hero_a
-    hero_a = active_hero
-    hero_b = buddy
+    var temporary := hero_a
+    hero_a = hero_b
+    hero_b = temporary
     hero_a.configure(hero_a.role, 0, false)
     hero_b.configure(hero_b.role, 1, true, hero_a)
+    active_hero = hero_a
+    buddy = hero_b
     active_role = hero_a.role
-    _status("أصبحت تتحكم بـ " + ("رائد" if active_role == "raed" else "نور"))
+    _status("أصبحت تتحكم بـ " + _role_name(active_role))
 
 func _pause() -> void:
+    if state != "playing":
+        return
     state = "paused"
     get_tree().paused = true
     _base_ui("إيقاف مؤقت", "تم إيقاف اللعب")
@@ -371,6 +383,8 @@ func _pause() -> void:
     _button("القائمة الرئيسية", func(): get_tree().paused = false; _menu())
 
 func _finish_stage() -> void:
+    if state != "playing":
+        return
     state = "result"
     stage_complete = true
     echoes += 1
@@ -386,19 +400,9 @@ func _finish_stage() -> void:
 
 func _ending() -> void:
     _base_ui("المهمة المزدوجة", "اكتملت الحملة")
-    panel.add_child(_label("اكتشف رائد ونور أن ناظر نظام إدارة قديم نفذ أوامر تالفة. أصلحا سجلاته وأعادا التوازن إلى شبكة الطاقة.", 22))
+    panel.add_child(_label("اكتشف رائد ونور أن ناظر نظام إدارة قديم نفّذ أوامر ببيانات تالفة. أصلحا سجلاته وأعادا التوازن إلى شبكة الطاقة.", 22))
     _button("العودة إلى القائمة", _menu)
 
-func _clear_ui() -> void:
-    for child in ui.get_children():
-        child.queue_free()
-
-func _draw() -> void:
-    if state != "playing" and state != "paused":
-        return
-
 func _unhandled_input(event: InputEvent) -> void:
-    if state != "playing" or mode != "solo":
-        return
-    if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+    if state == "playing" and mode == "solo" and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
         _swap_solo()

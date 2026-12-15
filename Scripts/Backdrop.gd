@@ -5,7 +5,7 @@ func _draw() -> void:
     var colors := [Color("#10283b"),Color("#1a3042"),Color("#382e36"),Color("#123b35"),Color("#17233e"),Color("#191b34")]
     var c: Color = colors[clampi(theme_id,0,5)]
     draw_rect(Rect2(0,0,level_width,900),c)
-    draw_rect(Rect2(0,450,level_width,450, ), Color(c.lightened(0.25),0.4))
+    draw_rect(Rect2(0,450,level_width,450),Color(c.lightened(0.25).r,c.lightened(0.25).g,c.lightened(0.25).b,0.4))
     for i in range(14):
         var x := float(i)*220.0
         var h := 130.0 + float((i*73)%170)

@@ -63,7 +63,7 @@ jobs:
           data = p.read_bytes()
           assert data[:2] == b"MZ", "Missing DOS header"
           pe = int.from_bytes(data[0x3c:0x40], "little")
-          assert data[pe:pe+4] == b"PE\\0\\0", "Missing PE signature"
+          assert data[pe:pe+4] == bytes((80,69,0,0)), "Missing PE signature"
           machine = int.from_bytes(data[pe+4:pe+6], "little")
           optional_magic = int.from_bytes(data[pe+24:pe+26], "little")
           assert machine == 0x014c, f"Wrong machine: 0x{machine:04x}"
